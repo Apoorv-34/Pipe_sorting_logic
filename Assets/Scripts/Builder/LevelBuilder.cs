@@ -1,7 +1,8 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
-// Dynamic physical tube height (TopCap automatically sits above highest ball).
+// Multi-row tube layout (max 3 tubes per row, 4th tube wraps to row 2).
+// Dynamic physical tube height (4 layers per slot, bottom cap attached).
 // Auto camera zoom and tube spacing so tall/wide levels never cut off.
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
@@ -186,7 +187,7 @@ namespace PipeSorting.Builder
         }
 
         // --------------------------------------------------------
-        // Tube Spawning
+        // Tube Spawning (Multi-Row Support, max 3 tubes per row)
         // --------------------------------------------------------
 
         private void SpawnTubes()
@@ -196,6 +197,10 @@ namespace PipeSorting.Builder
             int count = levelData.tubes.Count;
             float spacing = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 2.2f;
 
+            // Maximum 3 tubes per row
+            int maxPerRow = 3;
+            int totalRows = Mathf.CeilToInt((float)count / maxPerRow);
+
             // Find maximum slots in any tube to adjust camera zoom
             int maxSlots = 2;
             foreach (var td in levelData.tubes)
@@ -204,52 +209,47 @@ namespace PipeSorting.Builder
                     maxSlots = td.slots.Count;
             }
 
-            // Auto-adjust camera size and tube spacing so level never gets cut off
+            // Auto-adjust camera size for multi-row or tall tubes
             Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
             if (cam != null && cam.orthographic)
             {
-                // Vertical zoom for tall tubes (3+ slots)
-                float baseCamSize = 5.2f;
+                float baseCamSize = totalRows > 1 ? 6.8f : 5.2f;
                 if (maxSlots > 2)
                 {
-                    baseCamSize = 5.2f + (maxSlots - 2) * 0.80f;
+                    baseCamSize += (maxSlots - 2) * 0.80f;
                 }
                 cam.orthographicSize = baseCamSize;
-
-                // Horizontal spacing auto-clamp for wide levels
-                if (count > 1)
-                {
-                    float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
-                    if (aspect <= 0.01f) aspect = 0.5625f;
-
-                    float cameraWidth = 2f * cam.orthographicSize * aspect;
-                    float maxTotalWidth = Mathf.Max(1.5f, cameraWidth - 2.0f);
-                    float requiredWidth = (count - 1) * spacing;
-
-                    if (requiredWidth > maxTotalWidth)
-                    {
-                        spacing = maxTotalWidth / (count - 1);
-                    }
-                }
             }
 
-            float totalW = (count - 1) * spacing;
-            float startX = -totalW / 2f;
+            // Row vertical offsets
+            float topRowY = totalRows > 1 ? 2.20f : 0.80f;
+            float rowVerticalSpacing = 3.40f;
 
-            for (int i = 0; i < count; i++)
+            for (int r = 0; r < totalRows; r++)
             {
-                TubeData data = levelData.tubes[i];
-                Vector3  pos  = new Vector3(startX + i * spacing, 0.8f, 0f);
+                int rowStartIndex = r * maxPerRow;
+                int rowTubeCount  = Mathf.Min(maxPerRow, count - rowStartIndex);
 
-                GameObject tubeGO = Instantiate(tubePrefab, pos, Quaternion.identity, _tubeContainer);
-                tubeGO.name = $"Tube_{i:D2}";
-                spawnedTubes.Add(tubeGO);
+                float rowTotalW = (rowTubeCount - 1) * spacing;
+                float rowStartX = -rowTotalW / 2f;
+                float rowY      = topRowY - (r * rowVerticalSpacing);
 
-                Transform ballsContainer = CreateBallsContainer(tubeGO.transform);
-                
-                TubeController tc = tubeGO.AddComponent<TubeController>();
-                List<GameObject> slotGOs = RespawnTubeSlots(tc, data.slots, ballsContainer);
-                tc.Initialize(data.slots, ballsContainer, slotGOs, this);
+                for (int k = 0; k < rowTubeCount; k++)
+                {
+                    int tubeIndex = rowStartIndex + k;
+                    TubeData data = levelData.tubes[tubeIndex];
+                    Vector3  pos  = new Vector3(rowStartX + k * spacing, rowY, 0f);
+
+                    GameObject tubeGO = Instantiate(tubePrefab, pos, Quaternion.identity, _tubeContainer);
+                    tubeGO.name = $"Tube_{tubeIndex:D2}";
+                    spawnedTubes.Add(tubeGO);
+
+                    Transform ballsContainer = CreateBallsContainer(tubeGO.transform);
+                    
+                    TubeController tc = tubeGO.AddComponent<TubeController>();
+                    List<GameObject> slotGOs = RespawnTubeSlots(tc, data.slots, ballsContainer);
+                    tc.Initialize(data.slots, ballsContainer, slotGOs, this);
+                }
             }
         }
 
@@ -260,7 +260,16 @@ namespace PipeSorting.Builder
         private void SpawnInitialHolder()
         {
             HolderData data = levelData.GetRuntimeHolder();
-            Vector3    pos  = new Vector3(0f, levelData.stagingAreaY, 0f);
+
+            // Shift holder down if there are 2 rows of tubes (> 3 tubes)
+            int totalTubes = levelData.tubes != null ? levelData.tubes.Count : 0;
+            float holderY = levelData.stagingAreaY;
+            if (totalTubes > 3)
+            {
+                holderY = -4.20f;
+            }
+
+            Vector3 pos = new Vector3(0f, holderY, 0f);
 
             spawnedHolder = SpawnHolderAtPosition(pos, data.slotColor);
             spawnedHolder.name = "ActiveHolder";
