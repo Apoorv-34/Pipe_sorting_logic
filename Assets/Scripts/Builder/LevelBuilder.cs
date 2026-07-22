@@ -1,6 +1,7 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
+// Customizable row spacing (rowSpacing property in LevelData).
 // Customizable row tube counts list (e.g. [3, 3], [2, 3], [4, 2]).
 // Customizable per-level Camera position and orthographic size (saved bidirectionally).
 // Dynamic physical tube height (4 layers per slot, bottom cap attached).
@@ -126,11 +127,18 @@ namespace PipeSorting.Builder
                 modified = true;
             }
 
+            // Default row spacing if unassigned
+            if (levelData.rowSpacing <= 0f)
+            {
+                levelData.rowSpacing = 2.60f;
+                modified = true;
+            }
+
             // Default camera values if uninitialized
             if (levelData.cameraOrthographicSize <= 0f)
             {
-                levelData.cameraOrthographicSize = 5.2f;
-                levelData.cameraPosition = new Vector3(0f, 0.1f, -10f);
+                levelData.cameraOrthographicSize = 5.6f;
+                levelData.cameraPosition = new Vector3(0f, -1.0f, -10f);
                 modified = true;
             }
 
@@ -141,10 +149,10 @@ namespace PipeSorting.Builder
                 modified = true;
             }
 
-            // Correct staging Y if positive or unset (must be negative below tubes, e.g. -2.80f)
-            if (levelData.stagingAreaY >= 0f || levelData.stagingAreaY < -4.0f)
+            // Correct staging Y if positive or unset (must be negative below tubes, e.g. -3.70f)
+            if (levelData.stagingAreaY >= 0f || levelData.stagingAreaY < -5.0f)
             {
-                levelData.stagingAreaY = -2.80f;
+                levelData.stagingAreaY = -3.70f;
                 modified = true;
             }
 
@@ -212,18 +220,8 @@ namespace PipeSorting.Builder
             int totalTubes = levelData.tubes.Count;
             if (totalTubes == 0) return;
 
-            float spacing = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 1.80f;
-
-            // Apply level camera size & position
-            Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
-            if (cam != null)
-            {
-                cam.orthographic = true;
-                if (levelData.cameraOrthographicSize > 0)
-                    cam.orthographicSize = levelData.cameraOrthographicSize;
-                
-                cam.transform.position = levelData.cameraPosition;
-            }
+            float spacing    = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 1.80f;
+            float rowSpacing = levelData.rowSpacing  > 0 ? levelData.rowSpacing  : 2.60f;
 
             // Calculate tube distribution for each row based on rowTubeCounts list
             List<int> rowLimits = (levelData.rowTubeCounts != null && levelData.rowTubeCounts.Count > 0)
@@ -245,9 +243,18 @@ namespace PipeSorting.Builder
 
             int totalRows = rowCounts.Count;
 
+            // Apply level camera size & position (auto-scale if multi-row or tall level)
+            Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
+            if (cam != null)
+            {
+                cam.orthographic = true;
+                float defaultSize = totalRows > 1 ? 5.6f : 5.0f;
+                cam.orthographicSize = levelData.cameraOrthographicSize > 0 ? levelData.cameraOrthographicSize : defaultSize;
+                cam.transform.position = levelData.cameraPosition;
+            }
+
             // Row vertical Y positions
-            float topRowY = totalRows > 1 ? 2.00f : 0.80f;
-            float rowVerticalSpacing = 2.70f;
+            float topRowY = totalRows > 1 ? 1.50f : 0.80f;
 
             int tubeIndexTracker = 0;
 
@@ -256,7 +263,7 @@ namespace PipeSorting.Builder
                 int rowTubeCount = rowCounts[r];
                 float rowTotalW = (rowTubeCount - 1) * spacing;
                 float rowStartX = -rowTotalW / 2f;
-                float rowY      = topRowY - (r * rowVerticalSpacing);
+                float rowY      = topRowY - (r * rowSpacing);
 
                 for (int k = 0; k < rowTubeCount; k++)
                 {
@@ -307,7 +314,7 @@ namespace PipeSorting.Builder
             float holderY = levelData.stagingAreaY < 0 ? levelData.stagingAreaY : -2.80f;
             if (totalRows > 1)
             {
-                holderY = -3.60f;
+                holderY = -3.70f;
             }
 
             Vector3 pos = new Vector3(0f, holderY, 0f);

@@ -45,10 +45,10 @@ namespace PipeSorting.Data
 
         [Header("Camera Customization")]
         [Tooltip("Orthographic size of the camera for this level.")]
-        public float cameraOrthographicSize = 5.2f;
+        public float cameraOrthographicSize = 5.6f;
 
         [Tooltip("World position of the main camera for this level.")]
-        public Vector3 cameraPosition = new Vector3(0f, 0.1f, -10f);
+        public Vector3 cameraPosition = new Vector3(0f, -1.0f, -10f);
 
         // --------------------------------------------------------
         // Layout & Row Setup
@@ -58,8 +58,11 @@ namespace PipeSorting.Data
         [Tooltip("Horizontal spacing between tubes in world units.")]
         public float tubeSpacing = 1.80f;
 
+        [Tooltip("Vertical spacing between rows of tubes in world units.")]
+        public float rowSpacing = 2.60f;
+
         [Tooltip("World Y position of the staging area where the holder rests.")]
-        public float stagingAreaY = -2.80f;
+        public float stagingAreaY = -3.70f;
 
         [Tooltip("Specifies max tubes for each row. e.g. [3, 3] means row 0 has max 3 tubes, row 1 has max 3 tubes.")]
         public List<int> rowTubeCounts = new List<int> { 3, 3 };
