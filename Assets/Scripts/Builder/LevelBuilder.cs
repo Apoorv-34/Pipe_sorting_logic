@@ -1,9 +1,9 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
+// 100% Designer Camera Control (reads & saves camera size & position directly from LevelData).
 // Customizable row spacing (rowSpacing property in LevelData).
 // Customizable row tube counts list (e.g. [3, 3], [2, 3], [4, 2]).
-// Customizable per-level Camera position and orthographic size (saved bidirectionally).
 // Dynamic physical tube height (4 layers per slot, bottom cap attached).
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
@@ -137,8 +137,8 @@ namespace PipeSorting.Builder
             // Default camera values if uninitialized
             if (levelData.cameraOrthographicSize <= 0f)
             {
-                levelData.cameraOrthographicSize = 5.6f;
-                levelData.cameraPosition = new Vector3(0f, -1.0f, -10f);
+                levelData.cameraOrthographicSize = 5.2f;
+                levelData.cameraPosition = new Vector3(0f, 0f, -10f);
                 modified = true;
             }
 
@@ -149,10 +149,10 @@ namespace PipeSorting.Builder
                 modified = true;
             }
 
-            // Correct staging Y if positive or unset (must be negative below tubes, e.g. -3.70f)
-            if (levelData.stagingAreaY >= 0f || levelData.stagingAreaY < -5.0f)
+            // Correct staging Y if positive (must be negative below tubes, e.g. -2.80f)
+            if (levelData.stagingAreaY >= 0f)
             {
-                levelData.stagingAreaY = -3.70f;
+                levelData.stagingAreaY = -2.80f;
                 modified = true;
             }
 
@@ -210,7 +210,7 @@ namespace PipeSorting.Builder
         }
 
         // --------------------------------------------------------
-        // Tube Spawning (Custom Row Distribution + Camera Apply)
+        // Tube Spawning (Custom Row Distribution + Designer Camera)
         // --------------------------------------------------------
 
         private void SpawnTubes()
@@ -243,13 +243,14 @@ namespace PipeSorting.Builder
 
             int totalRows = rowCounts.Count;
 
-            // Apply level camera size & position (auto-scale if multi-row or tall level)
+            // Strictly apply designer's camera settings from LevelData (NO auto overrides)
             Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
-            if (cam != null)
+            if (cam != null && levelData != null)
             {
                 cam.orthographic = true;
-                float defaultSize = totalRows > 1 ? 5.6f : 5.0f;
-                cam.orthographicSize = levelData.cameraOrthographicSize > 0 ? levelData.cameraOrthographicSize : defaultSize;
+                if (levelData.cameraOrthographicSize > 0f)
+                    cam.orthographicSize = levelData.cameraOrthographicSize;
+                
                 cam.transform.position = levelData.cameraPosition;
             }
 
@@ -311,8 +312,8 @@ namespace PipeSorting.Builder
                 limitIdx++;
             }
 
-            float holderY = levelData.stagingAreaY < 0 ? levelData.stagingAreaY : -2.80f;
-            if (totalRows > 1)
+            float holderY = levelData.stagingAreaY;
+            if (totalRows > 1 && holderY == -2.80f)
             {
                 holderY = -3.70f;
             }
@@ -595,7 +596,7 @@ namespace PipeSorting.Builder
                 }
             }
 
-            // Save camera position and orthographic size
+            // Save camera position and orthographic size strictly from scene Camera
             Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
             if (cam != null)
             {
