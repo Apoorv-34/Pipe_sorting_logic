@@ -51,13 +51,19 @@ namespace PipeSorting.Editor
                 return;
             }
 
-            // Save scene state to levelData first so we preserve existing scene edits
+            // Read existing scene tubes if any exist
             builder.SaveSceneToLevelData();
             
-            // Add a new empty tube to the data
+            // Add a new tube with a default slot
+            if (builder.levelData.tubes == null)
+                builder.levelData.tubes = new System.Collections.Generic.List<TubeData>();
+
             TubeData newTube = new TubeData();
-            newTube.slots.Add(BallColor.Orange); // Default slot color
+            newTube.slots.Add(BallColor.Orange);
+            newTube.slots.Add(BallColor.Green);
             builder.levelData.tubes.Add(newTube);
+
+            EditorUtility.SetDirty(builder.levelData);
 
             // Rebuild scene
             builder.BuildLevel();
@@ -65,14 +71,16 @@ namespace PipeSorting.Editor
 
         private void RemoveTube(LevelBuilder builder)
         {
-            if (builder.levelData == null) return;
+            if (builder.levelData == null || builder.levelData.tubes == null) return;
             if (builder.levelData.tubes.Count <= 1) return; // Keep at least 1 tube
 
-            // Save scene state first
+            // Read existing scene tubes if any exist
             builder.SaveSceneToLevelData();
 
             // Remove last tube
             builder.levelData.tubes.RemoveAt(builder.levelData.tubes.Count - 1);
+
+            EditorUtility.SetDirty(builder.levelData);
 
             // Rebuild scene
             builder.BuildLevel();

@@ -1,7 +1,6 @@
 // ============================================================
 // LevelData.cs
 // ScriptableObject that defines a complete level.
-// Each tube has exactly 2 color slots (top and bottom).
 // Create via: Right-click → Create → PipeSorting → Level Data
 // ============================================================
 
@@ -28,8 +27,8 @@ namespace PipeSorting.Data
         // Tube Configuration
         // --------------------------------------------------------
 
-        [Header("Tubes  (each has a top slot and a bottom slot)")]
-        [Tooltip("All tubes in this level. Each tube has a topSlot and bottomSlot color.")]
+        [Header("Tubes")]
+        [Tooltip("All tubes in this level.")]
         public List<TubeData> tubes = new List<TubeData>();
 
         // --------------------------------------------------------
@@ -38,7 +37,7 @@ namespace PipeSorting.Data
 
         [Header("Starting Holder")]
         [Tooltip("The color block the player starts with in the active holder.")]
-        public HolderData initialHolder = new HolderData();
+        public HolderData initialHolder = new HolderData { slotColor = BallColor.Red };
 
         // --------------------------------------------------------
         // Layout
@@ -46,10 +45,10 @@ namespace PipeSorting.Data
 
         [Header("Layout")]
         [Tooltip("Horizontal spacing between tubes in world units.")]
-        public float tubeSpacing = 3.0f;
+        public float tubeSpacing = 2.2f;
 
         [Tooltip("World Y position of the staging area where the holder rests.")]
-        public float stagingAreaY = -5.5f;
+        public float stagingAreaY = -2.60f;
 
         // --------------------------------------------------------
         // Helpers
@@ -59,24 +58,21 @@ namespace PipeSorting.Data
         public List<TubeData> GetRuntimeTubes()
         {
             var list = new List<TubeData>(tubes.Count);
-            foreach (var t in tubes) list.Add(t.Clone());
+            if (tubes != null)
+            {
+                foreach (var t in tubes) list.Add(t.Clone());
+            }
             return list;
         }
 
         /// <summary>Returns a deep-cloned runtime copy of the initial holder.</summary>
-        public HolderData GetRuntimeHolder() => initialHolder.Clone();
+        public HolderData GetRuntimeHolder() => initialHolder != null ? initialHolder.Clone() : new HolderData { slotColor = BallColor.Red };
 
-        /// <summary>Returns true if the level is properly set up.</summary>
+        /// <summary>Returns true if the level has tubes configured.</summary>
         public bool IsValid()
         {
             if (tubes == null || tubes.Count == 0)
             {
-                Debug.LogWarning($"[LevelData] Level {levelNumber}: No tubes configured.");
-                return false;
-            }
-            if (!initialHolder.IsValid)
-            {
-                Debug.LogWarning($"[LevelData] Level {levelNumber}: Initial holder has no color.");
                 return false;
             }
             return true;

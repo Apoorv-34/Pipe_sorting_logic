@@ -2,6 +2,7 @@
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
 // Supports variable slots per tube, compressing ball clusters to fit.
+// Auto-adjusts tube spacing so tubes never get cut off at screen edges.
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
 
@@ -33,7 +34,7 @@ namespace PipeSorting.Builder
         [Header("Ball Grid Settings")]
         public float tubeInnerRadius  = 0.58f;
         public float ballDiameter     = 0.19f;
-        public float tubeInnerHeight  = 2.6f;    // Fixed visual height for all tubes
+        public float tubeInnerHeight  = 2.76f;    // Fixed visual height (2 slots = 7 layers each)
         public float bottomSlotStartY = -1.30f;
         public float slotGap          = 0.05f;
 
@@ -85,7 +86,13 @@ namespace PipeSorting.Builder
         [ContextMenu("Build Level")]
         public void BuildLevel()
         {
-            if (levelData == null || !levelData.IsValid()) return;
+            if (levelData == null)
+            {
+                Debug.LogWarning("[LevelBuilder] No LevelData asset assigned!");
+                return;
+            }
+
+            EnsureDefaultLevelData();
 
             ClearLevel();
             CreateContainers();
@@ -97,11 +104,58 @@ namespace PipeSorting.Builder
             Debug.Log($"[LevelBuilder] Level {levelData.levelNumber} built — {levelData.tubes.Count} tubes.");
         }
 
+        private void EnsureDefaultLevelData()
+        {
+            if (levelData == null) return;
+
+            bool modified = false;
+
+            // Default starting holder if unassigned or invalid
+            if (levelData.initialHolder == null || levelData.initialHolder.slotColor == BallColor.None)
+            {
+                levelData.initialHolder = new HolderData { slotColor = BallColor.Red };
+                modified = true;
+            }
+
+            // Correct default staging Y if it was set to -5.5
+            if (levelData.stagingAreaY < -4.0f)
+            {
+                levelData.stagingAreaY = -2.60f;
+                modified = true;
+            }
+
+            // Default 2 starter tubes if asset is brand new and empty
+            if (levelData.tubes == null || levelData.tubes.Count == 0)
+            {
+                levelData.tubes = new List<TubeData>
+                {
+                    new TubeData { slots = new List<BallColor> { BallColor.Green, BallColor.Orange } },
+                    new TubeData { slots = new List<BallColor> { BallColor.Green, BallColor.Blue } }
+                };
+                modified = true;
+            }
+
+#if UNITY_EDITOR
+            if (modified)
+            {
+                EditorUtility.SetDirty(levelData);
+                AssetDatabase.SaveAssets();
+            }
+#endif
+        }
+
         [ContextMenu("Clear Level")]
         public void ClearLevel()
         {
+            Transform oldTubes = transform.Find("--- Tubes ---");
+            if (oldTubes != null) DestroyImmediate(oldTubes.gameObject);
+
+            Transform oldHolders = transform.Find("--- Holders ---");
+            if (oldHolders != null) DestroyImmediate(oldHolders.gameObject);
+
             if (_tubeContainer   != null) DestroyImmediate(_tubeContainer.gameObject);
             if (_holderContainer != null) DestroyImmediate(_holderContainer.gameObject);
+
             spawnedTubes.Clear();
             spawnedHolder = null;
         }
@@ -131,23 +185,40 @@ namespace PipeSorting.Builder
         {
             if (tubePrefab == null) { Debug.LogError("[LevelBuilder] Tube Prefab missing!"); return; }
 
-            int   count  = levelData.tubes.Count;
-            float totalW = (count - 1) * levelData.tubeSpacing;
+            int count = levelData.tubes.Count;
+            float spacing = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 2.2f;
+
+            // Auto-adjust spacing so tubes never get cut off at screen edges
+            Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
+            if (cam != null && cam.orthographic && count > 1)
+            {
+                float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+                if (aspect <= 0.01f) aspect = 0.5625f; // Fallback to 9:16 portrait if unit testing
+
+                float cameraWidth = 2f * cam.orthographicSize * aspect;
+                float maxTotalWidth = Mathf.Max(1.5f, cameraWidth - 2.0f); // 1.0u margin on left & right
+                float requiredWidth = (count - 1) * spacing;
+
+                if (requiredWidth > maxTotalWidth)
+                {
+                    spacing = maxTotalWidth / (count - 1);
+                }
+            }
+
+            float totalW = (count - 1) * spacing;
             float startX = -totalW / 2f;
 
             for (int i = 0; i < count; i++)
             {
                 TubeData data = levelData.tubes[i];
-                Vector3  pos  = new Vector3(startX + i * levelData.tubeSpacing, 0.8f, 0f);
+                Vector3  pos  = new Vector3(startX + i * spacing, 0.8f, 0f);
 
                 GameObject tubeGO = Instantiate(tubePrefab, pos, Quaternion.identity, _tubeContainer);
                 tubeGO.name = $"Tube_{i:D2}";
                 spawnedTubes.Add(tubeGO);
 
-                // Create visual ball clusters
-                Transform  ballsContainer = CreateBallsContainer(tubeGO.transform);
+                Transform ballsContainer = CreateBallsContainer(tubeGO.transform);
                 
-                // Attach TubeController
                 TubeController tc = tubeGO.AddComponent<TubeController>();
                 List<GameObject> slotGOs = RespawnTubeSlots(tc, data.slots, ballsContainer);
                 tc.Initialize(data.slots, ballsContainer, slotGOs, this);
@@ -201,10 +272,10 @@ namespace PipeSorting.Builder
             List<Vector2> cross = BuildCrossSection();
             
             int count = Mathf.Max(1, slots.Count);
-            float slotHeight = (tubeInnerHeight / count) - slotGap;
-            int layers = Mathf.Max(1, (int)(slotHeight / ballDiameter));
+            float slotHeight = GetSlotHeightForTube(tube);
+            int layers = GetLayersPerSlot(tube);
             
-            float stepOffset = slotHeight + slotGap;
+            float stepOffset = slotHeight;
 
             for (int i = 0; i < slots.Count; i++)
             {
@@ -229,7 +300,6 @@ namespace PipeSorting.Builder
             cluster.transform.SetParent(holderTransform);
             cluster.transform.localPosition = Vector3.zero;
 
-            // Holder always carries 1 medium slot (approx 4 layers)
             int holderLayers = 4;
             float startY = -(holderLayers * ballDiameter) * 0.48f;
             int   idx    = 0;
@@ -342,7 +412,7 @@ namespace PipeSorting.Builder
 
         public float GetSlotHeightForTube(TubeController tube)
         {
-            int count = Mathf.Max(1, tube.Slots.Count);
+            int count = tube != null && tube.Slots != null ? Mathf.Max(1, tube.Slots.Count) : 2;
             return tubeInnerHeight / count;
         }
 
@@ -360,21 +430,14 @@ namespace PipeSorting.Builder
         [ContextMenu("Save Scene → LevelData")]
         public void SaveSceneToLevelData()
         {
-            if (levelData == null)
-            {
-                Debug.LogError("[LevelBuilder] No LevelData assigned to save to!");
-                return;
-            }
+            if (levelData == null) return;
 
-            if (_tubeContainer == null)
-            {
-                Debug.LogError("[LevelBuilder] No scene tubes found. Build Level first!");
-                return;
-            }
+            Transform tubesRoot = _tubeContainer != null ? _tubeContainer : transform.Find("--- Tubes ---");
+            if (tubesRoot == null) return;
 
-            // Read tube states from scene
-            TubeController[] controllers = _tubeContainer.GetComponentsInChildren<TubeController>();
-            
+            TubeController[] controllers = tubesRoot.GetComponentsInChildren<TubeController>();
+            if (controllers == null || controllers.Length == 0) return;
+
             List<TubeData> newTubes = new List<TubeData>();
             foreach (TubeController tc in controllers)
             {
@@ -385,10 +448,10 @@ namespace PipeSorting.Builder
 
             levelData.tubes = newTubes;
 
-            // Read holder state if it exists
-            if (_holderContainer != null)
+            Transform holdersRoot = _holderContainer != null ? _holderContainer : transform.Find("--- Holders ---");
+            if (holdersRoot != null)
             {
-                HolderController hc = _holderContainer.GetComponentInChildren<HolderController>();
+                HolderController hc = holdersRoot.GetComponentInChildren<HolderController>();
                 if (hc != null && levelData.initialHolder != null)
                 {
                     levelData.initialHolder.slotColor = hc.SlotColor;
