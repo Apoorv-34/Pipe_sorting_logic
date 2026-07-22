@@ -1,10 +1,9 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
-// Smart Multi-Row Layout:
-//   - Dynamic row horizontal spacing per row (4+ tubes fit inside screen width).
+// Clean Row Clearances:
 //   - Dynamic vertical row Y spacing based on max tube slot count per row (zero clipping).
-// 100% Designer Camera Control (reads & saves camera size & position directly from LevelData).
+// 100% Designer Control (reads & saves camera size, position, and tube spacing directly from LevelData).
 // Dynamic physical tube height (4 layers per slot, bottom cap attached).
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
@@ -211,7 +210,7 @@ namespace PipeSorting.Builder
         }
 
         // --------------------------------------------------------
-        // Tube Spawning (Smart Multi-Row Layout)
+        // Tube Spawning (Clean Row Clearances)
         // --------------------------------------------------------
 
         private void SpawnTubes()
@@ -221,7 +220,10 @@ namespace PipeSorting.Builder
             int totalTubes = levelData.tubes.Count;
             if (totalTubes == 0) return;
 
-            // Apply designer's camera settings from LevelData
+            // Directly use designer's tubeSpacing setting
+            float spacing = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 1.80f;
+
+            // Strictly apply designer's camera settings from LevelData
             Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
             if (cam != null && levelData != null)
             {
@@ -231,13 +233,6 @@ namespace PipeSorting.Builder
                 
                 cam.transform.position = levelData.cameraPosition;
             }
-
-            // Determine visible camera width for horizontal auto-clamping
-            float camSize = cam != null ? cam.orthographicSize : 5.6f;
-            float aspect  = (cam != null && Screen.height > 0) ? (float)Screen.width / Screen.height : 0.5625f;
-            if (aspect <= 0.01f) aspect = 0.5625f;
-            float screenWidth = 2f * camSize * aspect;
-            float maxRowWidth = Mathf.Max(2.0f, screenWidth - 1.6f); // 0.8u margin on left & right
 
             // Calculate tube distribution per row based on rowTubeCounts
             List<int> rowLimits = (levelData.rowTubeCounts != null && levelData.rowTubeCounts.Count > 0)
@@ -281,14 +276,11 @@ namespace PipeSorting.Builder
                     if (slotsCount > maxSlotsNextRow) maxSlotsNextRow = slotsCount;
                 }
 
-                // Base vertical gap (2.80f for 2-slot, extra height for 3+ slots)
-                float rowGap = levelData.rowSpacing > 0 ? levelData.rowSpacing : 2.80f;
-                if (maxSlotsNextRow > 2)
-                {
-                    rowGap += (maxSlotsNextRow - 2) * 0.85f;
-                }
+                // Base vertical gap plus extra offset for 3+ slot tubes
+                float baseRowGap = levelData.rowSpacing > 0 ? levelData.rowSpacing : 2.80f;
+                float extraHeightForTallTubes = (maxSlotsNextRow > 2) ? (maxSlotsNextRow - 2) * 0.85f : 0f;
 
-                currentY -= rowGap;
+                currentY -= (baseRowGap + extraHeightForTallTubes);
                 rowYPositions.Add(currentY);
             }
 
@@ -299,19 +291,7 @@ namespace PipeSorting.Builder
                 List<TubeData> rowTubes = rows[r];
                 int rowTubeCount = rowTubes.Count;
 
-                // Auto-clamp horizontal spacing per row so 4+ tubes never overflow screen width
-                float targetSpacing = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 1.80f;
-                float rowSpacingX = targetSpacing;
-                if (rowTubeCount > 1)
-                {
-                    float requiredWidth = (rowTubeCount - 1) * targetSpacing;
-                    if (requiredWidth > maxRowWidth)
-                    {
-                        rowSpacingX = maxRowWidth / (rowTubeCount - 1);
-                    }
-                }
-
-                float rowTotalW = (rowTubeCount - 1) * rowSpacingX;
+                float rowTotalW = (rowTubeCount - 1) * spacing;
                 float rowStartX = -rowTotalW / 2f;
                 float rowY      = rowYPositions[r];
 
@@ -319,7 +299,7 @@ namespace PipeSorting.Builder
                 {
                     int tubeIndex = tubeIndexTracker;
                     TubeData data = rowTubes[k];
-                    Vector3  pos  = new Vector3(rowStartX + k * rowSpacingX, rowY, 0f);
+                    Vector3  pos  = new Vector3(rowStartX + k * spacing, rowY, 0f);
 
                     GameObject tubeGO = Instantiate(tubePrefab, pos, Quaternion.identity, _tubeContainer);
                     tubeGO.name = $"Tube_{tubeIndex:D2}";
