@@ -1,7 +1,7 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
-// Adjusts physical tube height dynamically based on slot count (7 layers per slot).
+// Adjusts physical tube height dynamically based on slot count (4 layers per slot).
 // Auto-adjusts tube spacing so tubes never get cut off at screen edges.
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
@@ -34,8 +34,8 @@ namespace PipeSorting.Builder
         [Header("Ball Grid Settings")]
         public float tubeInnerRadius  = 0.58f;
         public float ballDiameter     = 0.19f;
-        public int   layersPerSlot    = 7;        // Fixed 7 layers per slot
-        public float bottomSlotStartY = -1.30f;
+        public int   layersPerSlot    = 4;        // 4 layers per slot as requested
+        public float bottomSlotStartY = -1.00f;
         public float slotGap          = 0.05f;
 
         [Header("Ball Materials")]
@@ -274,7 +274,7 @@ namespace PipeSorting.Builder
 
             List<Vector2> cross = BuildCrossSection();
             
-            int layers = layersPerSlot > 0 ? layersPerSlot : 7;
+            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
             float stepOffset = GetSlotHeightForTube(tube);
 
             for (int i = 0; i < slots.Count; i++)
@@ -294,18 +294,31 @@ namespace PipeSorting.Builder
             if (tube == null) return;
 
             int count = Mathf.Max(1, slotCount);
-            float baseSlotOffset = (layersPerSlot * ballDiameter) + slotGap; // 1.38f
-            float topCapY = bottomSlotStartY + (count * baseSlotOffset) + 0.12f;
+            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
+            float baseSlotOffset = (layers * ballDiameter) + slotGap; // 4 * 0.19 + 0.05 = 0.81f
+            
+            float bottomCapY = -1.20f;
+            float startY = bottomCapY + 0.20f; // -1.00f
+            bottomSlotStartY = startY;
+
+            float topCapY = startY + (count * baseSlotOffset) + 0.05f;
 
             Transform glassBody = tube.transform.Find("GlassBody");
             Transform topCap    = tube.transform.Find("TopCap");
+            Transform botCap    = tube.transform.Find("BottomCap");
             Transform topPoint  = tube.transform.Find("TopTransferPoint");
             BoxCollider col     = tube.GetComponent<BoxCollider>();
 
+            if (botCap != null)
+            {
+                botCap.localPosition = new Vector3(0f, bottomCapY, 0f);
+            }
+
             if (glassBody != null)
             {
-                float glassScaleY = 1.45f * (count / 2.0f);
-                float glassCenterY = (bottomSlotStartY - 0.20f + topCapY) / 2.0f;
+                float glassHeight = topCapY - bottomCapY;
+                float glassScaleY = glassHeight / 2.0f; // Standard cylinder is 2.0u high
+                float glassCenterY = (bottomCapY + topCapY) / 2.0f;
                 glassBody.localScale = new Vector3(glassBody.localScale.x, glassScaleY, glassBody.localScale.z);
                 glassBody.localPosition = new Vector3(0f, glassCenterY, 0f);
             }
@@ -317,14 +330,14 @@ namespace PipeSorting.Builder
 
             if (topPoint != null)
             {
-                topPoint.localPosition = new Vector3(0f, topCapY + 1.60f, 0f);
+                topPoint.localPosition = new Vector3(0f, topCapY + 1.20f, 0f);
             }
 
             if (col != null)
             {
-                float colHeight = (topCapY - bottomSlotStartY) + 2.5f;
+                float colHeight = (topCapY - bottomCapY) + 2.0f;
                 col.size = new Vector3(col.size.x, colHeight, col.size.z);
-                col.center = new Vector3(0f, (topCapY + bottomSlotStartY) / 2.0f, 0f);
+                col.center = new Vector3(0f, (topCapY + bottomCapY) / 2.0f, 0f);
             }
         }
 
@@ -339,7 +352,7 @@ namespace PipeSorting.Builder
             cluster.transform.SetParent(holderTransform);
             cluster.transform.localPosition = Vector3.zero;
 
-            int holderLayers = 4;
+            int holderLayers = layersPerSlot > 0 ? layersPerSlot : 4;
             float startY = -(holderLayers * ballDiameter) * 0.48f;
             int   idx    = 0;
 
@@ -451,13 +464,13 @@ namespace PipeSorting.Builder
 
         public float GetSlotHeightForTube(TubeController tube)
         {
-            int layers = layersPerSlot > 0 ? layersPerSlot : 7;
-            return (layers * ballDiameter) + slotGap; // 1.38f
+            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
+            return (layers * ballDiameter) + slotGap; // 4 * 0.19 + 0.05 = 0.81f
         }
 
         public int GetLayersPerSlot(TubeController tube)
         {
-            return layersPerSlot > 0 ? layersPerSlot : 7;
+            return layersPerSlot > 0 ? layersPerSlot : 4;
         }
 
 #if UNITY_EDITOR
