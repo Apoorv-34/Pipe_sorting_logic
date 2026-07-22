@@ -2,8 +2,7 @@
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
 // Multi-row tube layout (max 3 tubes per row, 4th tube wraps to row 2).
-// Dynamic physical tube height (4 layers per slot, bottom cap attached).
-// Auto camera zoom and tube spacing so tall/wide levels never cut off.
+// Perfect layout dimensions: zero overlap between rows and holder, zero cutoff.
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
 
@@ -126,10 +125,17 @@ namespace PipeSorting.Builder
                 modified = true;
             }
 
-            // Correct staging Y if positive or unset (must be negative below tubes, e.g. -2.60f)
+            // Always enforce optimal tubeSpacing = 1.80f to prevent side cutoffs
+            if (levelData.tubeSpacing > 1.85f || levelData.tubeSpacing <= 0f)
+            {
+                levelData.tubeSpacing = 1.80f;
+                modified = true;
+            }
+
+            // Always enforce optimal single-row stagingAreaY = -2.80f
             if (levelData.stagingAreaY >= 0f || levelData.stagingAreaY < -4.0f)
             {
-                levelData.stagingAreaY = -2.60f;
+                levelData.stagingAreaY = -2.80f;
                 modified = true;
             }
 
@@ -195,13 +201,12 @@ namespace PipeSorting.Builder
             if (tubePrefab == null) { Debug.LogError("[LevelBuilder] Tube Prefab missing!"); return; }
 
             int count = levelData.tubes.Count;
-            float spacing = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 2.2f;
+            // Optimal spacing to prevent side tube cutoff (1.80f)
+            float spacing = Mathf.Min(1.80f, levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 1.80f);
 
-            // Maximum 3 tubes per row
             int maxPerRow = 3;
             int totalRows = Mathf.CeilToInt((float)count / maxPerRow);
 
-            // Find maximum slots in any tube to adjust camera zoom
             int maxSlots = 2;
             foreach (var td in levelData.tubes)
             {
@@ -213,7 +218,7 @@ namespace PipeSorting.Builder
             Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
             if (cam != null && cam.orthographic)
             {
-                float baseCamSize = totalRows > 1 ? 6.8f : 5.2f;
+                float baseCamSize = totalRows > 1 ? 5.80f : 5.00f;
                 if (maxSlots > 2)
                 {
                     baseCamSize += (maxSlots - 2) * 0.80f;
@@ -221,9 +226,9 @@ namespace PipeSorting.Builder
                 cam.orthographicSize = baseCamSize;
             }
 
-            // Row vertical offsets
-            float topRowY = totalRows > 1 ? 2.20f : 0.80f;
-            float rowVerticalSpacing = 3.40f;
+            // Perfectly balanced vertical row Y positions
+            float topRowY = totalRows > 1 ? 2.00f : 0.80f;
+            float rowVerticalSpacing = 2.70f; // Gap between row 0 nozzle and row 1 cap
 
             for (int r = 0; r < totalRows; r++)
             {
@@ -263,10 +268,10 @@ namespace PipeSorting.Builder
 
             // Shift holder down if there are 2 rows of tubes (> 3 tubes)
             int totalTubes = levelData.tubes != null ? levelData.tubes.Count : 0;
-            float holderY = levelData.stagingAreaY;
+            float holderY = levelData.stagingAreaY < 0 ? levelData.stagingAreaY : -2.80f;
             if (totalTubes > 3)
             {
-                holderY = -4.20f;
+                holderY = -3.60f; // Sits neatly below Row 1 with zero overlap
             }
 
             Vector3 pos = new Vector3(0f, holderY, 0f);
