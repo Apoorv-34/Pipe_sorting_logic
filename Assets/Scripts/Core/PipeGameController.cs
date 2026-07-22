@@ -190,7 +190,7 @@ namespace PipeSorting.Core
 
             // Capture state BEFORE anything changes
             BallColor injectColor  = _activeHolder?.SlotColor ?? BallColor.None;
-            BallColor ejectedColor = tube.BottomSlot;
+            BallColor ejectedColor = tube.Slots[0];
 
             // Anchor positions
             Vector3 tubeTopPos = tube.TopTransferPoint    != null
@@ -294,7 +294,10 @@ namespace PipeSorting.Core
         {
             Debug.Log($"[PipeGameController] FinishTransfer called. Tube count: {_tubes.Count}");
             foreach (TubeController t in _tubes)
-                Debug.Log($"  → {t.name}: bottom={t.BottomSlot}  top={t.TopSlot}  sorted={t.IsSorted}  empty={t.IsEmpty}");
+            {
+                string slotsStr = string.Join(", ", t.Slots);
+                Debug.Log($"  → {t.name}: slots=[{slotsStr}]  sorted={t.IsSorted}  empty={t.IsEmpty}");
+            }
 
             if (CheckWinCondition())
             {

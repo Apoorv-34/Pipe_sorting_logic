@@ -219,8 +219,6 @@ namespace PipeSorting.EditorTools
             botPoint.transform.localPosition = new Vector3(0f, -2.80f, 0f);
 
             // BoxCollider on root for raycast detection
-            // Size.x matches the tube visual (GlassBody scale 1.3) + small padding.
-            // Kept narrower than tubeSpacing so adjacent colliders don't overlap.
             var col = root.AddComponent<BoxCollider>();
             col.size   = new Vector3(1.5f, 5.5f, 1.5f);
             col.center = new Vector3(0f, 0.2f, 0f);
@@ -282,14 +280,17 @@ namespace PipeSorting.EditorTools
 
             var level = ScriptableObject.CreateInstance<LevelData>();
             level.levelNumber  = 1;
-            level.tubeSpacing  = 2.2f;   // wide enough so colliders never overlap
+            level.tubeSpacing  = 2.2f;
             level.stagingAreaY = -2.60f;
 
             level.tubes = new System.Collections.Generic.List<TubeData>
             {
-                new TubeData { bottomSlot = BallColor.Orange, topSlot = BallColor.Green  },
-                new TubeData { bottomSlot = BallColor.Green,  topSlot = BallColor.Orange },
-                new TubeData { bottomSlot = BallColor.Red,    topSlot = BallColor.Blue   }
+                // Tube 0
+                new TubeData { slots = new System.Collections.Generic.List<BallColor> { BallColor.Green, BallColor.Orange } },
+                // Tube 1
+                new TubeData { slots = new System.Collections.Generic.List<BallColor> { BallColor.Green, BallColor.Blue } },
+                // Tube 2
+                new TubeData { slots = new System.Collections.Generic.List<BallColor> { BallColor.Red, BallColor.Orange } }
             };
 
             level.initialHolder = new HolderData { slotColor = BallColor.Red };
@@ -352,7 +353,7 @@ namespace PipeSorting.EditorTools
 
             lb.tubeInnerRadius  = 0.58f;
             lb.ballDiameter     = 0.19f;
-            lb.layersPerSlot    = 7;
+            lb.tubeInnerHeight  = 2.6f;
             lb.bottomSlotStartY = -1.30f;
             lb.slotGap          = 0.05f;
 

@@ -1,16 +1,18 @@
 // ============================================================
 // LevelBuilder.cs
-// Reads a LevelData asset and builds the full level in scene:
-//   - Spawns tube GameObjects + attaches TubeController
-//   - Spawns initial holder + attaches HolderController
-//   - Provides SpawnHolderAtPosition() for runtime holder creation
-// Raises OnLevelBuilt after everything is ready.
+// Reads a LevelData asset and builds the full level in scene.
+// Supports variable slots per tube, compressing ball clusters to fit.
+// Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
 
 using System.Collections.Generic;
 using UnityEngine;
 using PipeSorting.Data;
 using PipeSorting.Core;
+
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 namespace PipeSorting.Builder
 {
@@ -31,7 +33,7 @@ namespace PipeSorting.Builder
         [Header("Ball Grid Settings")]
         public float tubeInnerRadius  = 0.58f;
         public float ballDiameter     = 0.19f;
-        public int   layersPerSlot    = 7;
+        public float tubeInnerHeight  = 2.6f;    // Fixed visual height for all tubes
         public float bottomSlotStartY = -1.30f;
         public float slotGap          = 0.05f;
 
@@ -50,7 +52,6 @@ namespace PipeSorting.Builder
         // Events
         // --------------------------------------------------------
 
-        /// <summary>Raised after the level is fully built and all controllers initialized.</summary>
         public event System.Action OnLevelBuilt;
 
         // --------------------------------------------------------
@@ -71,7 +72,11 @@ namespace PipeSorting.Builder
         // Unity Lifecycle
         // --------------------------------------------------------
 
-        private void Start() => BuildLevel();
+        private void Start()
+        {
+            if (Application.isPlaying)
+                BuildLevel();
+        }
 
         // --------------------------------------------------------
         // Public API
@@ -89,8 +94,7 @@ namespace PipeSorting.Builder
 
             OnLevelBuilt?.Invoke();
 
-            Debug.Log($"[LevelBuilder] Level {levelData.levelNumber} built — " +
-                      $"{levelData.tubes.Count} tubes.");
+            Debug.Log($"[LevelBuilder] Level {levelData.levelNumber} built — {levelData.tubes.Count} tubes.");
         }
 
         [ContextMenu("Clear Level")]
@@ -142,13 +146,11 @@ namespace PipeSorting.Builder
 
                 // Create visual ball clusters
                 Transform  ballsContainer = CreateBallsContainer(tubeGO.transform);
-                RespawnTubeSlots(ballsContainer, data.bottomSlot, data.topSlot,
-                                 out GameObject bottomSlotGO, out GameObject topSlotGO);
-
+                
                 // Attach TubeController
                 TubeController tc = tubeGO.AddComponent<TubeController>();
-                tc.Initialize(data.bottomSlot, data.topSlot,
-                              ballsContainer, bottomSlotGO, topSlotGO, this);
+                List<GameObject> slotGOs = RespawnTubeSlots(tc, data.slots, ballsContainer);
+                tc.Initialize(data.slots, ballsContainer, slotGOs, this);
             }
         }
 
@@ -165,28 +167,17 @@ namespace PipeSorting.Builder
             spawnedHolder.name = "ActiveHolder";
         }
 
-        /// <summary>
-        /// Spawns a new holder at the given world position with the given color.
-        /// Attaches HolderController and spawns ball cluster visuals.
-        /// Called by PipeGameController at runtime to create the new holder after each transfer.
-        /// </summary>
         public GameObject SpawnHolderAtPosition(Vector3 worldPos, BallColor color)
         {
-            if (holderPrefab == null)
-            {
-                Debug.LogError("[LevelBuilder] Holder Prefab missing!");
-                return null;
-            }
+            if (holderPrefab == null) return null;
 
             GameObject holderGO = Instantiate(holderPrefab, worldPos, Quaternion.identity, _holderContainer);
             holderGO.name = "Holder";
 
-            // Spawn ball cluster if color is valid
             GameObject ballClusterGO = null;
             if (color != BallColor.None)
                 ballClusterGO = RespawnHolderBalls(holderGO.transform, color);
 
-            // Attach HolderController
             HolderController hc = holderGO.AddComponent<HolderController>();
             hc.Initialize(color, ballClusterGO, this);
 
@@ -194,41 +185,39 @@ namespace PipeSorting.Builder
         }
 
         // --------------------------------------------------------
-        // Visual Respawn Helpers (public — used by controllers on refresh)
+        // Visual Respawn Helpers
         // --------------------------------------------------------
 
-        /// <summary>
-        /// Spawns both slot ball clusters inside a tube's balls container.
-        /// Returns the spawned GOs via out params.
-        /// </summary>
-        public void RespawnTubeSlots(
-            Transform      ballsContainer,
-            BallColor      bottomColor,
-            BallColor      topColor,
-            out GameObject bottomSlotGO,
-            out GameObject topSlotGO)
+        public List<GameObject> RespawnTubeSlots(TubeController tube, Transform ballsContainer)
         {
-            bottomSlotGO = null;
-            topSlotGO    = null;
-
-            if (ballPrefab == null) return;
-
-            List<Vector2> cross = BuildCrossSection();
-
-            float slotHeight    = layersPerSlot * ballDiameter;
-            float topSlotStartY = bottomSlotStartY + slotHeight + slotGap;
-
-            if (bottomColor != BallColor.None)
-                bottomSlotGO = SpawnSlot(ballsContainer, cross, bottomColor, bottomSlotStartY, "Bottom");
-
-            if (topColor != BallColor.None)
-                topSlotGO = SpawnSlot(ballsContainer, cross, topColor, topSlotStartY, "Top");
+            return RespawnTubeSlots(tube, tube.Slots, ballsContainer);
         }
 
-        /// <summary>
-        /// Spawns a single-slot ball cluster for a holder.
-        /// Returns the spawned cluster root GO.
-        /// </summary>
+        public List<GameObject> RespawnTubeSlots(TubeController tube, List<BallColor> slots, Transform ballsContainer)
+        {
+            List<GameObject> spawned = new List<GameObject>();
+            if (ballPrefab == null) return spawned;
+
+            List<Vector2> cross = BuildCrossSection();
+            
+            int count = Mathf.Max(1, slots.Count);
+            float slotHeight = (tubeInnerHeight / count) - slotGap;
+            int layers = Mathf.Max(1, (int)(slotHeight / ballDiameter));
+            
+            float stepOffset = slotHeight + slotGap;
+
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (slots[i] == BallColor.None) continue;
+
+                float startY = bottomSlotStartY + (i * stepOffset);
+                GameObject slotGO = SpawnSlot(ballsContainer, cross, slots[i], startY, layers, $"Slot_{i}");
+                spawned.Add(slotGO);
+            }
+
+            return spawned;
+        }
+
         public GameObject RespawnHolderBalls(Transform holderTransform, BallColor color)
         {
             if (ballPrefab == null || color == BallColor.None) return null;
@@ -240,10 +229,12 @@ namespace PipeSorting.Builder
             cluster.transform.SetParent(holderTransform);
             cluster.transform.localPosition = Vector3.zero;
 
-            float startY = -(layersPerSlot * ballDiameter) * 0.48f;
+            // Holder always carries 1 medium slot (approx 4 layers)
+            int holderLayers = 4;
+            float startY = -(holderLayers * ballDiameter) * 0.48f;
             int   idx    = 0;
 
-            for (int layer = 0; layer < layersPerSlot; layer++)
+            for (int layer = 0; layer < holderLayers; layer++)
             {
                 float y      = startY + layer * ballDiameter;
                 float offset = (layer % 2 == 0) ? 0f : ballDiameter * 0.4f;
@@ -284,15 +275,16 @@ namespace PipeSorting.Builder
             List<Vector2>  cross,
             BallColor      color,
             float          startY,
+            int            layers,
             string         slotName)
         {
             Material mat    = GetMaterialForColor(color);
-            var      slotGO = new GameObject($"Slot_{slotName}_{color}");
+            var      slotGO = new GameObject($"{slotName}_{color}");
             slotGO.transform.SetParent(parent);
             slotGO.transform.localPosition = Vector3.zero;
 
             int idx = 0;
-            for (int layer = 0; layer < layersPerSlot; layer++)
+            for (int layer = 0; layer < layers; layer++)
             {
                 float y      = startY + layer * ballDiameter;
                 float offset = (layer % 2 == 0) ? 0f : ballDiameter * 0.4f;
@@ -345,10 +337,69 @@ namespace PipeSorting.Builder
         };
 
         // --------------------------------------------------------
-        // Helper
+        // Dynamic Slot Math Helpers
         // --------------------------------------------------------
 
-        /// <summary>Vertical distance between slot centres = slotHeight + slotGap.</summary>
-        public float SlotOffset => layersPerSlot * ballDiameter + slotGap;
+        public float GetSlotHeightForTube(TubeController tube)
+        {
+            int count = Mathf.Max(1, tube.Slots.Count);
+            return tubeInnerHeight / count;
+        }
+
+        public int GetLayersPerSlot(TubeController tube)
+        {
+            float usableHeight = GetSlotHeightForTube(tube) - slotGap;
+            return Mathf.Max(1, (int)(usableHeight / ballDiameter));
+        }
+
+#if UNITY_EDITOR
+        // --------------------------------------------------------
+        // Bidirectional Editing 
+        // --------------------------------------------------------
+
+        [ContextMenu("Save Scene → LevelData")]
+        public void SaveSceneToLevelData()
+        {
+            if (levelData == null)
+            {
+                Debug.LogError("[LevelBuilder] No LevelData assigned to save to!");
+                return;
+            }
+
+            if (_tubeContainer == null)
+            {
+                Debug.LogError("[LevelBuilder] No scene tubes found. Build Level first!");
+                return;
+            }
+
+            // Read tube states from scene
+            TubeController[] controllers = _tubeContainer.GetComponentsInChildren<TubeController>();
+            
+            List<TubeData> newTubes = new List<TubeData>();
+            foreach (TubeController tc in controllers)
+            {
+                TubeData td = new TubeData();
+                td.slots = new List<BallColor>(tc.Slots);
+                newTubes.Add(td);
+            }
+
+            levelData.tubes = newTubes;
+
+            // Read holder state if it exists
+            if (_holderContainer != null)
+            {
+                HolderController hc = _holderContainer.GetComponentInChildren<HolderController>();
+                if (hc != null && levelData.initialHolder != null)
+                {
+                    levelData.initialHolder.slotColor = hc.SlotColor;
+                }
+            }
+
+            EditorUtility.SetDirty(levelData);
+            AssetDatabase.SaveAssets();
+
+            Debug.Log($"[LevelBuilder] Successfully saved {newTubes.Count} tubes to {levelData.name}!");
+        }
+#endif
     }
 }
