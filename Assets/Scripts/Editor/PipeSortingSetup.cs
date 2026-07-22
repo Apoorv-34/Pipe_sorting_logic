@@ -353,8 +353,8 @@ namespace PipeSorting.EditorTools
 
             lb.tubeInnerRadius  = 0.58f;
             lb.ballDiameter     = 0.19f;
-            lb.layersPerSlot    = 4;
-            lb.bottomSlotStartY = -1.00f;
+            lb.layersPerSlot    = 7;
+            lb.bottomSlotStartY = -1.30f;
             lb.slotGap          = 0.05f;
 
             EditorUtility.SetDirty(lbGO);
