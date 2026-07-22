@@ -19,13 +19,11 @@ MonoBehaviour:
   - slots: 0300000002000000
   - slots: 0300000002000000
   - slots: 0300000002000000
-  - slots: 0300000002000000
-  - slots: 0300000002000000
-  - slots: 0300000002000000
   initialHolder:
     slotColor: 1
   cameraOrthographicSize: 5
-  cameraPosition: {x: 0, y: -1.69, z: -10}
+  cameraPosition: {x: 0, y: -1.76, z: -14.7}
   tubeSpacing: 1.8
+  rowSpacing: 2.6
   stagingAreaY: -2.6
   rowTubeCounts: 040000000300000003000000

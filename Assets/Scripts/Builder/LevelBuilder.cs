@@ -1,9 +1,10 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
+// Smart Multi-Row Layout:
+//   - Dynamic row horizontal spacing per row (4+ tubes fit inside screen width).
+//   - Dynamic vertical row Y spacing based on max tube slot count per row (zero clipping).
 // 100% Designer Camera Control (reads & saves camera size & position directly from LevelData).
-// Customizable row spacing (rowSpacing property in LevelData).
-// Customizable row tube counts list (e.g. [3, 3], [2, 3], [4, 2]).
 // Dynamic physical tube height (4 layers per slot, bottom cap attached).
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
@@ -130,14 +131,14 @@ namespace PipeSorting.Builder
             // Default row spacing if unassigned
             if (levelData.rowSpacing <= 0f)
             {
-                levelData.rowSpacing = 2.60f;
+                levelData.rowSpacing = 2.80f;
                 modified = true;
             }
 
             // Default camera values if uninitialized
             if (levelData.cameraOrthographicSize <= 0f)
             {
-                levelData.cameraOrthographicSize = 5.2f;
+                levelData.cameraOrthographicSize = 5.6f;
                 levelData.cameraPosition = new Vector3(0f, 0f, -10f);
                 modified = true;
             }
@@ -149,10 +150,10 @@ namespace PipeSorting.Builder
                 modified = true;
             }
 
-            // Correct staging Y if positive (must be negative below tubes, e.g. -2.80f)
+            // Correct staging Y if positive
             if (levelData.stagingAreaY >= 0f)
             {
-                levelData.stagingAreaY = -2.80f;
+                levelData.stagingAreaY = -3.70f;
                 modified = true;
             }
 
@@ -210,7 +211,7 @@ namespace PipeSorting.Builder
         }
 
         // --------------------------------------------------------
-        // Tube Spawning (Custom Row Distribution + Designer Camera)
+        // Tube Spawning (Smart Multi-Row Layout)
         // --------------------------------------------------------
 
         private void SpawnTubes()
@@ -220,30 +221,7 @@ namespace PipeSorting.Builder
             int totalTubes = levelData.tubes.Count;
             if (totalTubes == 0) return;
 
-            float spacing    = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 1.80f;
-            float rowSpacing = levelData.rowSpacing  > 0 ? levelData.rowSpacing  : 2.60f;
-
-            // Calculate tube distribution for each row based on rowTubeCounts list
-            List<int> rowLimits = (levelData.rowTubeCounts != null && levelData.rowTubeCounts.Count > 0)
-                ? levelData.rowTubeCounts
-                : new List<int> { 3, 3 };
-
-            List<int> rowCounts = new List<int>();
-            int tubesAssigned = 0;
-            int limitIdx = 0;
-
-            while (tubesAssigned < totalTubes)
-            {
-                int maxForThisRow = (limitIdx < rowLimits.Count) ? Mathf.Max(1, rowLimits[limitIdx]) : 3;
-                int countInRow = Mathf.Min(maxForThisRow, totalTubes - tubesAssigned);
-                rowCounts.Add(countInRow);
-                tubesAssigned += countInRow;
-                limitIdx++;
-            }
-
-            int totalRows = rowCounts.Count;
-
-            // Strictly apply designer's camera settings from LevelData (NO auto overrides)
+            // Apply designer's camera settings from LevelData
             Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
             if (cam != null && levelData != null)
             {
@@ -254,23 +232,94 @@ namespace PipeSorting.Builder
                 cam.transform.position = levelData.cameraPosition;
             }
 
-            // Row vertical Y positions
-            float topRowY = totalRows > 1 ? 1.50f : 0.80f;
+            // Determine visible camera width for horizontal auto-clamping
+            float camSize = cam != null ? cam.orthographicSize : 5.6f;
+            float aspect  = (cam != null && Screen.height > 0) ? (float)Screen.width / Screen.height : 0.5625f;
+            if (aspect <= 0.01f) aspect = 0.5625f;
+            float screenWidth = 2f * camSize * aspect;
+            float maxRowWidth = Mathf.Max(2.0f, screenWidth - 1.6f); // 0.8u margin on left & right
+
+            // Calculate tube distribution per row based on rowTubeCounts
+            List<int> rowLimits = (levelData.rowTubeCounts != null && levelData.rowTubeCounts.Count > 0)
+                ? levelData.rowTubeCounts
+                : new List<int> { 3, 3 };
+
+            List<List<TubeData>> rows = new List<List<TubeData>>();
+            int tubesAssigned = 0;
+            int limitIdx = 0;
+
+            while (tubesAssigned < totalTubes)
+            {
+                int maxForThisRow = (limitIdx < rowLimits.Count) ? Mathf.Max(1, rowLimits[limitIdx]) : 3;
+                int countInRow = Mathf.Min(maxForThisRow, totalTubes - tubesAssigned);
+
+                List<TubeData> rowData = new List<TubeData>();
+                for (int i = 0; i < countInRow; i++)
+                {
+                    rowData.Add(levelData.tubes[tubesAssigned + i]);
+                }
+                rows.Add(rowData);
+
+                tubesAssigned += countInRow;
+                limitIdx++;
+            }
+
+            int totalRows = rows.Count;
+
+            // Calculate exact Y coordinates for each row to guarantee ZERO vertical clipping
+            List<float> rowYPositions = new List<float>();
+            float currentY = totalRows > 1 ? 1.50f : 0.80f;
+            rowYPositions.Add(currentY);
+
+            for (int r = 0; r < totalRows - 1; r++)
+            {
+                // Find maximum slots in row r+1 to ensure its top cap never clips into row r's bottom nozzle
+                int maxSlotsNextRow = 2;
+                foreach (var td in rows[r + 1])
+                {
+                    int slotsCount = (td.slots != null && td.slots.Count > 0) ? td.slots.Count : 2;
+                    if (slotsCount > maxSlotsNextRow) maxSlotsNextRow = slotsCount;
+                }
+
+                // Base vertical gap (2.80f for 2-slot, extra height for 3+ slots)
+                float rowGap = levelData.rowSpacing > 0 ? levelData.rowSpacing : 2.80f;
+                if (maxSlotsNextRow > 2)
+                {
+                    rowGap += (maxSlotsNextRow - 2) * 0.85f;
+                }
+
+                currentY -= rowGap;
+                rowYPositions.Add(currentY);
+            }
 
             int tubeIndexTracker = 0;
 
             for (int r = 0; r < totalRows; r++)
             {
-                int rowTubeCount = rowCounts[r];
-                float rowTotalW = (rowTubeCount - 1) * spacing;
+                List<TubeData> rowTubes = rows[r];
+                int rowTubeCount = rowTubes.Count;
+
+                // Auto-clamp horizontal spacing per row so 4+ tubes never overflow screen width
+                float targetSpacing = levelData.tubeSpacing > 0 ? levelData.tubeSpacing : 1.80f;
+                float rowSpacingX = targetSpacing;
+                if (rowTubeCount > 1)
+                {
+                    float requiredWidth = (rowTubeCount - 1) * targetSpacing;
+                    if (requiredWidth > maxRowWidth)
+                    {
+                        rowSpacingX = maxRowWidth / (rowTubeCount - 1);
+                    }
+                }
+
+                float rowTotalW = (rowTubeCount - 1) * rowSpacingX;
                 float rowStartX = -rowTotalW / 2f;
-                float rowY      = topRowY - (r * rowSpacing);
+                float rowY      = rowYPositions[r];
 
                 for (int k = 0; k < rowTubeCount; k++)
                 {
                     int tubeIndex = tubeIndexTracker;
-                    TubeData data = levelData.tubes[tubeIndex];
-                    Vector3  pos  = new Vector3(rowStartX + k * spacing, rowY, 0f);
+                    TubeData data = rowTubes[k];
+                    Vector3  pos  = new Vector3(rowStartX + k * rowSpacingX, rowY, 0f);
 
                     GameObject tubeGO = Instantiate(tubePrefab, pos, Quaternion.identity, _tubeContainer);
                     tubeGO.name = $"Tube_{tubeIndex:D2}";
@@ -297,7 +346,7 @@ namespace PipeSorting.Builder
 
             int totalTubes = levelData.tubes != null ? levelData.tubes.Count : 0;
             
-            // Calculate total rows based on row limits
+            // Calculate total rows
             List<int> rowLimits = (levelData.rowTubeCounts != null && levelData.rowTubeCounts.Count > 0)
                 ? levelData.rowTubeCounts : new List<int> { 3, 3 };
             
@@ -315,7 +364,7 @@ namespace PipeSorting.Builder
             float holderY = levelData.stagingAreaY;
             if (totalRows > 1 && holderY == -2.80f)
             {
-                holderY = -3.70f;
+                holderY = -4.00f;
             }
 
             Vector3 pos = new Vector3(0f, holderY, 0f);
