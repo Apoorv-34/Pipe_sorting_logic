@@ -17,6 +17,7 @@ using UnityEditor;
 
 namespace PipeSorting.Builder
 {
+    [ExecuteAlways]
     public class LevelBuilder : MonoBehaviour
     {
         // --------------------------------------------------------
@@ -34,7 +35,7 @@ namespace PipeSorting.Builder
         [Header("Ball Grid Settings")]
         public float tubeInnerRadius  = 0.58f;
         public float ballDiameter     = 0.19f;
-        public int   layersPerSlot    = 4;        // 4 layers per slot as requested
+        public int   layersPerSlot    = 4;        // Always 4 layers per slot
         public float bottomSlotStartY = -1.30f;
         public float slotGap          = 0.05f;
 
@@ -73,6 +74,12 @@ namespace PipeSorting.Builder
         // Unity Lifecycle
         // --------------------------------------------------------
 
+        private void OnValidate()
+        {
+            // Force 4 layers per slot in Unity Inspector so old scene values don't override it
+            layersPerSlot = 4;
+        }
+
         private void Start()
         {
             if (Application.isPlaying)
@@ -86,6 +93,8 @@ namespace PipeSorting.Builder
         [ContextMenu("Build Level")]
         public void BuildLevel()
         {
+            layersPerSlot = 4; // Always enforce 4 layers
+
             if (levelData == null)
             {
                 Debug.LogWarning("[LevelBuilder] No LevelData asset assigned!");
@@ -204,7 +213,7 @@ namespace PipeSorting.Builder
                 float baseCamSize = 5.2f;
                 if (maxSlots > 2)
                 {
-                    baseCamSize = 5.2f + (maxSlots - 2) * 1.00f;
+                    baseCamSize = 5.2f + (maxSlots - 2) * 0.80f;
                 }
                 cam.orthographicSize = baseCamSize;
 
@@ -294,7 +303,7 @@ namespace PipeSorting.Builder
 
             List<Vector2> cross = BuildCrossSection();
             
-            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
+            int layers = 4; // Always 4 layers per slot
             float stepOffset = GetSlotHeightForTube(tube);
 
             for (int i = 0; i < slots.Count; i++)
@@ -314,12 +323,13 @@ namespace PipeSorting.Builder
             if (tube == null) return;
 
             int count = Mathf.Max(1, slotCount);
-            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
+            int layers = 4; // Always 4 layers per slot
             float baseSlotOffset = (layers * ballDiameter) + slotGap; // 4 * 0.19 + 0.05 = 0.81f
 
             // Bottom cap stays fixed at -1.50f (attached to bottom nozzle)
             float botCapY = -1.50f;
-            float topCapY = botCapY + (count * baseSlotOffset) + 0.10f;
+            bottomSlotStartY = -1.30f;
+            float topCapY = botCapY + (count * baseSlotOffset) + 0.50f;
 
             Transform glassBody = tube.transform.Find("GlassBody");
             Transform topCap    = tube.transform.Find("TopCap");
@@ -370,7 +380,7 @@ namespace PipeSorting.Builder
             cluster.transform.SetParent(holderTransform);
             cluster.transform.localPosition = Vector3.zero;
 
-            int holderLayers = layersPerSlot > 0 ? layersPerSlot : 4;
+            int holderLayers = 4;
             float startY = -(holderLayers * ballDiameter) * 0.48f;
             int   idx    = 0;
 
@@ -482,13 +492,13 @@ namespace PipeSorting.Builder
 
         public float GetSlotHeightForTube(TubeController tube)
         {
-            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
+            int layers = 4;
             return (layers * ballDiameter) + slotGap; // 4 * 0.19 + 0.05 = 0.81f
         }
 
         public int GetLayersPerSlot(TubeController tube)
         {
-            return layersPerSlot > 0 ? layersPerSlot : 4;
+            return 4;
         }
 
 #if UNITY_EDITOR
