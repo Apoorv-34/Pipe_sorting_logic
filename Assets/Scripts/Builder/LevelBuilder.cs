@@ -1,7 +1,7 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
-// Dynamic physical tube height (7 layers per slot, bottom cap attached).
+// Dynamic physical tube height (4 layers per slot, bottom cap attached).
 // Auto camera zoom and tube spacing so tall/wide levels never cut off.
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
@@ -34,7 +34,7 @@ namespace PipeSorting.Builder
         [Header("Ball Grid Settings")]
         public float tubeInnerRadius  = 0.58f;
         public float ballDiameter     = 0.19f;
-        public int   layersPerSlot    = 7;        // Fixed 7 layers per slot as requested
+        public int   layersPerSlot    = 4;        // 4 layers per slot as requested
         public float bottomSlotStartY = -1.30f;
         public float slotGap          = 0.05f;
 
@@ -204,7 +204,7 @@ namespace PipeSorting.Builder
                 float baseCamSize = 5.2f;
                 if (maxSlots > 2)
                 {
-                    baseCamSize = 5.2f + (maxSlots - 2) * 1.30f;
+                    baseCamSize = 5.2f + (maxSlots - 2) * 1.00f;
                 }
                 cam.orthographicSize = baseCamSize;
 
@@ -294,7 +294,7 @@ namespace PipeSorting.Builder
 
             List<Vector2> cross = BuildCrossSection();
             
-            int layers = layersPerSlot > 0 ? layersPerSlot : 7;
+            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
             float stepOffset = GetSlotHeightForTube(tube);
 
             for (int i = 0; i < slots.Count; i++)
@@ -314,12 +314,12 @@ namespace PipeSorting.Builder
             if (tube == null) return;
 
             int count = Mathf.Max(1, slotCount);
-            int layers = layersPerSlot > 0 ? layersPerSlot : 7;
-            float baseSlotOffset = (layers * ballDiameter) + slotGap; // 7 * 0.19 + 0.05 = 1.38f
+            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
+            float baseSlotOffset = (layers * ballDiameter) + slotGap; // 4 * 0.19 + 0.05 = 0.81f
 
             // Bottom cap stays fixed at -1.50f (attached to bottom nozzle)
             float botCapY = -1.50f;
-            float topCapY = botCapY + (count * baseSlotOffset); // e.g. for 2 slots: -1.50 + 2.76 = +1.26f
+            float topCapY = botCapY + (count * baseSlotOffset) + 0.10f;
 
             Transform glassBody = tube.transform.Find("GlassBody");
             Transform topCap    = tube.transform.Find("TopCap");
@@ -348,12 +348,12 @@ namespace PipeSorting.Builder
 
             if (topPoint != null)
             {
-                topPoint.localPosition = new Vector3(0f, topCapY + 1.60f, 0f);
+                topPoint.localPosition = new Vector3(0f, topCapY + 1.20f, 0f);
             }
 
             if (col != null)
             {
-                float colHeight = (topCapY - botCapY) + 2.5f;
+                float colHeight = (topCapY - botCapY) + 2.0f;
                 col.size = new Vector3(col.size.x, colHeight, col.size.z);
                 col.center = new Vector3(0f, (topCapY + botCapY) / 2.0f, 0f);
             }
@@ -370,7 +370,7 @@ namespace PipeSorting.Builder
             cluster.transform.SetParent(holderTransform);
             cluster.transform.localPosition = Vector3.zero;
 
-            int holderLayers = 4;
+            int holderLayers = layersPerSlot > 0 ? layersPerSlot : 4;
             float startY = -(holderLayers * ballDiameter) * 0.48f;
             int   idx    = 0;
 
@@ -482,13 +482,13 @@ namespace PipeSorting.Builder
 
         public float GetSlotHeightForTube(TubeController tube)
         {
-            int layers = layersPerSlot > 0 ? layersPerSlot : 7;
-            return (layers * ballDiameter) + slotGap; // 1.38f
+            int layers = layersPerSlot > 0 ? layersPerSlot : 4;
+            return (layers * ballDiameter) + slotGap; // 4 * 0.19 + 0.05 = 0.81f
         }
 
         public int GetLayersPerSlot(TubeController tube)
         {
-            return layersPerSlot > 0 ? layersPerSlot : 7;
+            return layersPerSlot > 0 ? layersPerSlot : 4;
         }
 
 #if UNITY_EDITOR
