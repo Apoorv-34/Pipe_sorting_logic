@@ -1,7 +1,7 @@
 // ============================================================
 // LevelBuilder.cs
 // Reads a LevelData asset and builds the full level in scene.
-// Supports variable slots per tube, compressing ball clusters to fit.
+// Adjusts physical tube height dynamically based on slot count (7 layers per slot).
 // Auto-adjusts tube spacing so tubes never get cut off at screen edges.
 // Bidirectional Level Editor support via SaveSceneToLevelData().
 // ============================================================
@@ -34,7 +34,7 @@ namespace PipeSorting.Builder
         [Header("Ball Grid Settings")]
         public float tubeInnerRadius  = 0.58f;
         public float ballDiameter     = 0.19f;
-        public float tubeInnerHeight  = 2.76f;    // Fixed visual height (2 slots = 7 layers each)
+        public int   layersPerSlot    = 7;        // Fixed 7 layers per slot
         public float bottomSlotStartY = -1.30f;
         public float slotGap          = 0.05f;
 
@@ -269,15 +269,13 @@ namespace PipeSorting.Builder
             List<GameObject> spawned = new List<GameObject>();
             if (ballPrefab == null || slots == null) return spawned;
 
+            // Dynamically scale physical tube height to fit slot count
+            AdjustTubePhysicalHeight(tube, slots.Count);
+
             List<Vector2> cross = BuildCrossSection();
             
-            // Calculate slot height and layers directly from the slots parameter passed in
-            int count = Mathf.Max(1, slots.Count);
-            float slotHeight = tubeInnerHeight / count;
-            float usableHeight = slotHeight - slotGap;
-            int layers = Mathf.Max(1, (int)(usableHeight / ballDiameter));
-            
-            float stepOffset = slotHeight;
+            int layers = layersPerSlot > 0 ? layersPerSlot : 7;
+            float stepOffset = GetSlotHeightForTube(tube);
 
             for (int i = 0; i < slots.Count; i++)
             {
@@ -289,6 +287,45 @@ namespace PipeSorting.Builder
             }
 
             return spawned;
+        }
+
+        public void AdjustTubePhysicalHeight(TubeController tube, int slotCount)
+        {
+            if (tube == null) return;
+
+            int count = Mathf.Max(1, slotCount);
+            float baseSlotOffset = (layersPerSlot * ballDiameter) + slotGap; // 1.38f
+            float topCapY = bottomSlotStartY + (count * baseSlotOffset) + 0.12f;
+
+            Transform glassBody = tube.transform.Find("GlassBody");
+            Transform topCap    = tube.transform.Find("TopCap");
+            Transform topPoint  = tube.transform.Find("TopTransferPoint");
+            BoxCollider col     = tube.GetComponent<BoxCollider>();
+
+            if (glassBody != null)
+            {
+                float glassScaleY = 1.45f * (count / 2.0f);
+                float glassCenterY = (bottomSlotStartY - 0.20f + topCapY) / 2.0f;
+                glassBody.localScale = new Vector3(glassBody.localScale.x, glassScaleY, glassBody.localScale.z);
+                glassBody.localPosition = new Vector3(0f, glassCenterY, 0f);
+            }
+
+            if (topCap != null)
+            {
+                topCap.localPosition = new Vector3(0f, topCapY, 0f);
+            }
+
+            if (topPoint != null)
+            {
+                topPoint.localPosition = new Vector3(0f, topCapY + 1.60f, 0f);
+            }
+
+            if (col != null)
+            {
+                float colHeight = (topCapY - bottomSlotStartY) + 2.5f;
+                col.size = new Vector3(col.size.x, colHeight, col.size.z);
+                col.center = new Vector3(0f, (topCapY + bottomSlotStartY) / 2.0f, 0f);
+            }
         }
 
         public GameObject RespawnHolderBalls(Transform holderTransform, BallColor color)
@@ -414,14 +451,13 @@ namespace PipeSorting.Builder
 
         public float GetSlotHeightForTube(TubeController tube)
         {
-            int count = tube != null && tube.Slots != null ? Mathf.Max(1, tube.Slots.Count) : 2;
-            return tubeInnerHeight / count;
+            int layers = layersPerSlot > 0 ? layersPerSlot : 7;
+            return (layers * ballDiameter) + slotGap; // 1.38f
         }
 
         public int GetLayersPerSlot(TubeController tube)
         {
-            float usableHeight = GetSlotHeightForTube(tube) - slotGap;
-            return Mathf.Max(1, (int)(usableHeight / ballDiameter));
+            return layersPerSlot > 0 ? layersPerSlot : 7;
         }
 
 #if UNITY_EDITOR
