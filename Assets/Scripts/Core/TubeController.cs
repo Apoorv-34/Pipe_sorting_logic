@@ -1,8 +1,9 @@
 // ============================================================
 // TubeController.cs
 // Manages runtime state of a single tube with variable slots.
-// Rich DOTween animations: Gravity fall, tube squish/stretch impact,
-// and victory bounce effects.
+// Rich organic DOTween animations:
+//   - Natural ball drop with squash & stretch (gravity + OutBounce landing)
+//   - Sorted Tube Heartbeat pulse & continuous rhythmic breathing
 // ============================================================
 
 using System.Collections.Generic;
@@ -37,6 +38,7 @@ namespace PipeSorting.Core
         private List<GameObject> _slotGOs = new List<GameObject>();
 
         private Builder.LevelBuilder _levelBuilder;
+        private Tween                _heartbeatTween;
 
         // --------------------------------------------------------
         // State Helpers
@@ -70,6 +72,17 @@ namespace PipeSorting.Core
 
             if (TopTransferPoint    == null) Debug.LogWarning($"[TubeController] {name}: TopTransferPoint not found.");
             if (BottomDispensePoint == null) Debug.LogWarning($"[TubeController] {name}: BottomDispensePoint not found.");
+
+            // If initialized as sorted, start heartbeat breathing immediately
+            if (IsSorted)
+            {
+                StartSortedHeartbeat();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            _heartbeatTween?.Kill();
         }
 
         // --------------------------------------------------------
@@ -89,11 +102,11 @@ namespace PipeSorting.Core
         }
 
         // --------------------------------------------------------
-        // Juiced Animated Transfer (DOTween Gravity & Impact)
+        // Organic Juiced Animated Transfer (Natural Fall + Squash/Stretch)
         // --------------------------------------------------------
 
         /// <summary>
-        /// Slides all ball clusters down with gravity acceleration and squish feedback.
+        /// Animates balls sliding down with natural gravity, organic squash/stretch, and bounce landing.
         /// </summary>
         public void AnimateTransfer(BallColor incomingColor, float duration, System.Action onComplete)
         {
@@ -104,7 +117,9 @@ namespace PipeSorting.Core
                 return;
             }
 
-            // Spawn the incoming slot one slot-height ABOVE the current top slot
+            // Kill any active heartbeat during transfer
+            StopSortedHeartbeat();
+
             float slotHeight = _levelBuilder.GetSlotHeightForTube(this);
             float incomingStartY = _levelBuilder.bottomSlotStartY + (Slots.Count * slotHeight);
 
@@ -117,9 +132,12 @@ namespace PipeSorting.Core
                     _ballsContainer, cross, incomingColor,
                     incomingStartY, layers,
                     "Incoming");
+
+                // Start incoming cluster slightly compressed before falling
+                if (incomingGO != null)
+                    incomingGO.transform.localScale = new Vector3(1.12f, 0.82f, 1.12f);
             }
 
-            // Cache refs
             List<GameObject> oldSlotGOs = new List<GameObject>(_slotGOs);
 
             bool hasAnimation = oldSlotGOs.Any(go => go != null) || incomingGO != null;
@@ -130,12 +148,12 @@ namespace PipeSorting.Core
                 return;
             }
 
-            // Tube Punch Squish when transfer begins (ejecting phase)
+            // Initial tube squish on transfer start
             PunchImpact(0.06f, 0.15f);
 
-            // All slot GOs slide DOWN with Gravity Fall Easing (InQuad / InCubic)
             Sequence seq = DOTween.Sequence();
 
+            // Slide existing slots down
             foreach (var go in oldSlotGOs)
             {
                 if (go != null)
@@ -146,16 +164,27 @@ namespace PipeSorting.Core
                 }
             }
 
+            // Slide incoming slot down with natural squash & stretch
             if (incomingGO != null)
             {
+                // Move down with gravity fall
                 seq.Join(incomingGO.transform
                     .DOLocalMoveY(incomingGO.transform.localPosition.y - slotHeight, duration)
                     .SetEase(Ease.InQuad));
+
+                // Stretch vertically during middle of fall
+                seq.Insert(0.05f, incomingGO.transform
+                    .DOScale(new Vector3(0.88f, 1.18f, 0.88f), duration * 0.5f)
+                    .SetEase(Ease.OutQuad));
+
+                // Squash horizontally on landing impact
+                seq.Insert(duration * 0.6f, incomingGO.transform
+                    .DOScale(new Vector3(1.16f, 0.78f, 1.16f), duration * 0.4f)
+                    .SetEase(Ease.OutBounce));
             }
 
             seq.OnComplete(() =>
             {
-                // SetActive(false) BEFORE Destroy to prevent flicker
                 foreach (var go in oldSlotGOs)
                 {
                     if (go != null) { go.SetActive(false); Destroy(go); }
@@ -164,20 +193,20 @@ namespace PipeSorting.Core
 
                 _slotGOs.Clear();
 
-                // Commit new data
+                // Commit data
                 Slots.RemoveAt(0);
                 Slots.Add(incomingColor);
 
                 // Rebuild visuals cleanly
                 RefreshVisuals();
 
-                // Juiced Landing Impact (Squish & Stretch when balls settle)
+                // Juiced Landing Impact on entire tube
                 PunchImpact(0.08f, 0.25f);
 
                 // Check if this tube just completed sorting!
                 if (IsSorted)
                 {
-                    AnimateSortedBounce();
+                    TriggerSortedHeartbeatBeat();
                 }
 
                 onComplete?.Invoke();
@@ -185,7 +214,7 @@ namespace PipeSorting.Core
         }
 
         // --------------------------------------------------------
-        // Juicy Visual Feedback Effects
+        // Visual Feedback & Heartbeat Effects
         // --------------------------------------------------------
 
         /// <summary>
@@ -198,14 +227,48 @@ namespace PipeSorting.Core
         }
 
         /// <summary>
-        /// Celebratory bounce pulse when tube is fully sorted!
+        /// Triggers a double-beat heartbeat pulse when this specific tube is sorted!
         /// </summary>
-        public void AnimateSortedBounce()
+        public void TriggerSortedHeartbeatBeat()
         {
-            Sequence sortedSeq = DOTween.Sequence();
-            sortedSeq.Append(transform.DOScale(new Vector3(1.12f, 0.90f, 1.12f), 0.15f).SetEase(Ease.OutQuad));
-            sortedSeq.Append(transform.DOScale(new Vector3(0.95f, 1.08f, 0.95f), 0.15f).SetEase(Ease.InOutQuad));
-            sortedSeq.Append(transform.DOScale(Vector3.one, 0.15f).SetEase(Ease.OutBack));
+            StopSortedHeartbeat();
+
+            Sequence beatSeq = DOTween.Sequence();
+            
+            // Beat 1 (Big pulse)
+            beatSeq.Append(transform.DOScale(new Vector3(1.18f, 0.86f, 1.18f), 0.12f).SetEase(Ease.OutQuad));
+            beatSeq.Append(transform.DOScale(new Vector3(0.92f, 1.12f, 0.92f), 0.10f).SetEase(Ease.InOutQuad));
+            
+            // Beat 2 (Medium pulse)
+            beatSeq.Append(transform.DOScale(new Vector3(1.10f, 0.92f, 1.10f), 0.10f).SetEase(Ease.OutQuad));
+            beatSeq.Append(transform.DOScale(Vector3.one, 0.12f).SetEase(Ease.OutBack));
+
+            beatSeq.OnComplete(() =>
+            {
+                StartSortedHeartbeat();
+            });
+        }
+
+        /// <summary>
+        /// Continuous subtle breathing rhythm for completed/sorted tubes.
+        /// </summary>
+        private void StartSortedHeartbeat()
+        {
+            StopSortedHeartbeat();
+
+            _heartbeatTween = transform
+                .DOScale(new Vector3(1.04f, 0.96f, 1.04f), 0.75f)
+                .SetLoops(-1, LoopType.Yoyo)
+                .SetEase(Ease.InOutSine);
+        }
+
+        private void StopSortedHeartbeat()
+        {
+            if (_heartbeatTween != null && _heartbeatTween.IsActive())
+            {
+                _heartbeatTween.Kill();
+                transform.localScale = Vector3.one;
+            }
         }
 
         // --------------------------------------------------------

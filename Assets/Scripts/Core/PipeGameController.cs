@@ -332,10 +332,10 @@ namespace PipeSorting.Core
                 TubeController tube = _tubes[i];
                 if (tube == null) continue;
 
-                float delay = i * 0.12f;
+                float delay = i * 0.10f;
                 DOVirtual.DelayedCall(delay, () =>
                 {
-                    if (tube != null) tube.AnimateSortedBounce();
+                    if (tube != null) tube.TriggerSortedHeartbeatBeat();
                 });
             }
 
