@@ -15,10 +15,8 @@ MonoBehaviour:
   levelNumber: 1
   levelName: 
   tubes:
-  - slots: 03000000
-  - slots: 0300000002000000
-  - slots: 0300000002000000
+  - slots: 
   initialHolder:
     slotColor: 1
   tubeSpacing: 3
-  stagingAreaY: -5.5
+  stagingAreaY: -2.6

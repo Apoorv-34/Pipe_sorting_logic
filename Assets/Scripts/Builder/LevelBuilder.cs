@@ -117,8 +117,8 @@ namespace PipeSorting.Builder
                 modified = true;
             }
 
-            // Correct default staging Y if it was set to -5.5
-            if (levelData.stagingAreaY < -4.0f)
+            // Correct staging Y if positive or unset (must be negative below tubes, e.g. -2.60f)
+            if (levelData.stagingAreaY >= 0f || levelData.stagingAreaY < -4.0f)
             {
                 levelData.stagingAreaY = -2.60f;
                 modified = true;
@@ -267,13 +267,15 @@ namespace PipeSorting.Builder
         public List<GameObject> RespawnTubeSlots(TubeController tube, List<BallColor> slots, Transform ballsContainer)
         {
             List<GameObject> spawned = new List<GameObject>();
-            if (ballPrefab == null) return spawned;
+            if (ballPrefab == null || slots == null) return spawned;
 
             List<Vector2> cross = BuildCrossSection();
             
+            // Calculate slot height and layers directly from the slots parameter passed in
             int count = Mathf.Max(1, slots.Count);
-            float slotHeight = GetSlotHeightForTube(tube);
-            int layers = GetLayersPerSlot(tube);
+            float slotHeight = tubeInnerHeight / count;
+            float usableHeight = slotHeight - slotGap;
+            int layers = Mathf.Max(1, (int)(usableHeight / ballDiameter));
             
             float stepOffset = slotHeight;
 
