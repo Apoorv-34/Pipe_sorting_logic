@@ -1,21 +1,6 @@
 // ============================================================
 // PipeGameController.cs
-// Central game manager — DOTween animated transfer sequence.
-//
-// NEW Animation Flow (both tubes visible simultaneously):
-//   TAP TUBE
-//   ├─ TOP TUBE (active holder) rises → attaches to tube top
-//   └─ BOTTOM TUBE (collector)  pops in at tube bottom   ← simultaneous!
-//   ↓
-//   Both are positioned → inject pause
-//   ↓
-//   TOP TUBE shrinks + disappears (balls poured in)
-//   TUBE ball clusters slide down (AnimateTransfer)      ← same time!
-//   ↓
-//   BOTTOM TUBE fills with ejected color
-//   BOTTOM TUBE rises to staging → becomes new active holder
-//   ↓
-//   Win check / set Idle
+// Central game manager — AAA DOTween animated transfer sequence & Victory FX.
 // ============================================================
 
 using System.Collections.Generic;
@@ -49,12 +34,12 @@ namespace PipeSorting.Core
         // --------------------------------------------------------
 
         [Header("Animation Timings (seconds)")]
-        [SerializeField] private float _moveUpDuration   = 0.40f;  // top tube rises
+        [SerializeField] private float _moveUpDuration   = 0.35f;  // top tube rises
         [SerializeField] private float _holderPopIn      = 0.25f;  // bottom tube pops in
-        [SerializeField] private float _injectPause      = 0.10f;  // pause after both arrive
-        [SerializeField] private float _topShrink        = 0.22f;  // top tube shrinks away
-        [SerializeField] private float _transferDuration = 0.45f;  // balls slide through tube
-        [SerializeField] private float _moveDownDuration = 0.40f;  // bottom tube rises to staging
+        [SerializeField] private float _injectPause      = 0.08f;  // pause after both arrive
+        [SerializeField] private float _topShrink        = 0.20f;  // top tube shrinks away
+        [SerializeField] private float _transferDuration = 0.40f;  // balls fall through tube
+        [SerializeField] private float _moveDownDuration = 0.38f;  // bottom tube rises to staging
 
         // --------------------------------------------------------
         // Unity Lifecycle
@@ -152,7 +137,7 @@ namespace PipeSorting.Core
                 return;
             }
 
-            // Among all tubes hit, pick the one CLOSEST in screen-space to the tap point
+            // Pick the tube CLOSEST in screen-space to the tap point
             TubeController bestTube = null;
             float          bestDist = float.MaxValue;
 
@@ -178,7 +163,7 @@ namespace PipeSorting.Core
         }
 
         // --------------------------------------------------------
-        // Transfer Sequence — Two Tubes Visible Simultaneously
+        // Transfer Sequence — AAA Juiced Animation
         // --------------------------------------------------------
 
         private void OnTubeTapped(TubeController tube)
@@ -206,8 +191,6 @@ namespace PipeSorting.Core
             _activeHolder = null;
 
             // ── STEP 1: Spawn the BOTTOM TUBE (collector) at tube bottom ─
-            // Starts invisible (scale 0). It will pop in simultaneously
-            // with the top tube rising — showing both tubes at once.
             GameObject       collectorGO = _levelBuilder.SpawnHolderAtPosition(tubeBottomPos, BallColor.None);
             HolderController bottomTube  = collectorGO?.GetComponent<HolderController>();
 
@@ -216,16 +199,25 @@ namespace PipeSorting.Core
 
             // ── STEP 2: TOP TUBE rises + BOTTOM TUBE pops in (simultaneous) ──
             if (topTube != null)
+            {
+                // Smooth rise with elastic tilt & stretch feedback
                 topTube.transform
                     .DOMove(tubeTopPos, _moveUpDuration)
-                    .SetEase(Ease.OutQuad);
+                    .SetEase(Ease.OutCubic);
+
+                topTube.transform
+                    .DOPunchRotation(new Vector3(0f, 0f, 6f), _moveUpDuration, 3, 0.4f);
+            }
 
             if (bottomTube != null)
+            {
+                // Pop in with elastic overshoot bounce
                 bottomTube.transform
                     .DOScale(Vector3.one, _holderPopIn)
                     .SetEase(Ease.OutBack);
+            }
 
-            // Wait for both animations to finish, then start the inject
+            // Wait for both arrival animations, then start inject
             float waitTime = Mathf.Max(
                 topTube    != null ? _moveUpDuration : 0f,
                 bottomTube != null ? _holderPopIn    : 0f)
@@ -236,7 +228,7 @@ namespace PipeSorting.Core
         }
 
         // --------------------------------------------------------
-        // Inject Phase: top tube shrinks + tube animates (at same time)
+        // Inject Phase: top tube pours in + tube animates (simultaneous)
         // --------------------------------------------------------
 
         private void StartInject(
@@ -248,16 +240,16 @@ namespace PipeSorting.Core
         {
             Debug.Log($"[PipeGameController] StartInject → inject={injectColor}  eject={ejectedColor}  tube={tube.name}");
 
-            // TOP TUBE shrinks and disappears (its balls are "pouring into" the tube)
+            // TOP TUBE shrinks & squeezes away (pouring balls into the top nozzle)
             if (topTube != null)
             {
-                topTube.transform
-                    .DOScale(Vector3.zero, _topShrink)
-                    .SetEase(Ease.InBack)
-                    .OnComplete(() => { if (topTube != null) Destroy(topTube.gameObject); });
+                Sequence pourSeq = DOTween.Sequence();
+                pourSeq.Append(topTube.transform.DOScale(new Vector3(1.15f, 0.85f, 1.15f), _topShrink * 0.4f).SetEase(Ease.OutQuad));
+                pourSeq.Append(topTube.transform.DOScale(Vector3.zero, _topShrink * 0.6f).SetEase(Ease.InBack));
+                pourSeq.OnComplete(() => { if (topTube != null) Destroy(topTube.gameObject); });
             }
 
-            // TUBE BALLS animate sliding down (simultaneously with top tube shrinking)
+            // TUBE BALLS gravity fall animation
             tube.AnimateTransfer(injectColor, _transferDuration, () =>
             {
                 Debug.Log($"[PipeGameController] AnimateTransfer callback fired for {tube.name}");
@@ -266,7 +258,7 @@ namespace PipeSorting.Core
         }
 
         // --------------------------------------------------------
-        // After Transfer: bottom tube fills + rises to staging
+        // After Transfer: bottom tube receives balls + flies to staging
         // --------------------------------------------------------
 
         private void OnTransferComplete(HolderController bottomTube, BallColor ejectedColor)
@@ -275,14 +267,17 @@ namespace PipeSorting.Core
 
             if (bottomTube == null) { FinishTransfer(); return; }
 
-            // Give the bottom tube the ejected color (ball cluster spawns here)
+            // Give bottom tube the ejected color block
             bottomTube.SetColor(ejectedColor);
             _activeHolder = bottomTube;
 
-            // Bottom tube rises to staging area and becomes the new active holder
+            // Elastic pop when receiving ejected block
+            bottomTube.transform.DOPunchScale(new Vector3(0.12f, 0.12f, 0.12f), 0.20f, 5, 0.5f);
+
+            // Bottom tube flies back to staging area with OutBack ease
             bottomTube.transform
                 .DOMove(_stagingPosition, _moveDownDuration)
-                .SetEase(Ease.OutQuad)
+                .SetEase(Ease.OutBack)
                 .OnComplete(FinishTransfer);
         }
 
@@ -293,11 +288,6 @@ namespace PipeSorting.Core
         private void FinishTransfer()
         {
             Debug.Log($"[PipeGameController] FinishTransfer called. Tube count: {_tubes.Count}");
-            foreach (TubeController t in _tubes)
-            {
-                string slotsStr = string.Join(", ", t.Slots);
-                Debug.Log($"  → {t.name}: slots=[{slotsStr}]  sorted={t.IsSorted}  empty={t.IsEmpty}");
-            }
 
             if (CheckWinCondition())
             {
@@ -311,16 +301,12 @@ namespace PipeSorting.Core
         }
 
         // --------------------------------------------------------
-        // Win Condition
+        // Win Condition & Celebratory Animations
         // --------------------------------------------------------
 
         private bool CheckWinCondition()
         {
-            if (_tubes.Count == 0)
-            {
-                Debug.LogWarning("[PipeGameController] _tubes is EMPTY — win check skipped!");
-                return false;
-            }
+            if (_tubes.Count == 0) return false;
 
             foreach (TubeController tube in _tubes)
             {
@@ -333,6 +319,32 @@ namespace PipeSorting.Core
         private void OnLevelWon()
         {
             Debug.Log("🎉 [PipeGameController] LEVEL COMPLETE — All tubes are sorted!");
+
+            // 1. Camera Punch Shake
+            if (_camera != null)
+            {
+                _camera.transform.DOPunchPosition(new Vector3(0f, 0.25f, 0f), 0.5f, 6, 0.5f);
+            }
+
+            // 2. Sequential Wave Bounce on all tubes
+            for (int i = 0; i < _tubes.Count; i++)
+            {
+                TubeController tube = _tubes[i];
+                if (tube == null) continue;
+
+                float delay = i * 0.12f;
+                DOVirtual.DelayedCall(delay, () =>
+                {
+                    if (tube != null) tube.AnimateSortedBounce();
+                });
+            }
+
+            // 3. Active Holder Bounce
+            if (_activeHolder != null)
+            {
+                _activeHolder.transform
+                    .DOPunchScale(new Vector3(0.25f, 0.25f, 0.25f), 0.6f, 5, 0.5f);
+            }
         }
 
         // --------------------------------------------------------

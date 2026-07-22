@@ -1,7 +1,8 @@
 // ============================================================
 // TubeController.cs
 // Manages runtime state of a single tube with variable slots.
-// AnimateTransfer uses DOTween to slide all slot GOs down.
+// Rich DOTween animations: Gravity fall, tube squish/stretch impact,
+// and victory bounce effects.
 // ============================================================
 
 using System.Collections.Generic;
@@ -88,11 +89,11 @@ namespace PipeSorting.Core
         }
 
         // --------------------------------------------------------
-        // Animated Transfer (DOTween)
+        // Juiced Animated Transfer (DOTween Gravity & Impact)
         // --------------------------------------------------------
 
         /// <summary>
-        /// Slides all ball clusters down by one slot position.
+        /// Slides all ball clusters down with gravity acceleration and squish feedback.
         /// </summary>
         public void AnimateTransfer(BallColor incomingColor, float duration, System.Action onComplete)
         {
@@ -118,7 +119,7 @@ namespace PipeSorting.Core
                     "Incoming");
             }
 
-            // Cache refs and data
+            // Cache refs
             List<GameObject> oldSlotGOs = new List<GameObject>(_slotGOs);
 
             bool hasAnimation = oldSlotGOs.Any(go => go != null) || incomingGO != null;
@@ -129,7 +130,10 @@ namespace PipeSorting.Core
                 return;
             }
 
-            // All slot GOs slide DOWN by one slotHeight
+            // Tube Punch Squish when transfer begins (ejecting phase)
+            PunchImpact(0.06f, 0.15f);
+
+            // All slot GOs slide DOWN with Gravity Fall Easing (InQuad / InCubic)
             Sequence seq = DOTween.Sequence();
 
             foreach (var go in oldSlotGOs)
@@ -138,7 +142,7 @@ namespace PipeSorting.Core
                 {
                     seq.Join(go.transform
                         .DOLocalMoveY(go.transform.localPosition.y - slotHeight, duration)
-                        .SetEase(Ease.InOutQuad));
+                        .SetEase(Ease.InQuad));
                 }
             }
 
@@ -146,7 +150,7 @@ namespace PipeSorting.Core
             {
                 seq.Join(incomingGO.transform
                     .DOLocalMoveY(incomingGO.transform.localPosition.y - slotHeight, duration)
-                    .SetEase(Ease.InOutQuad));
+                    .SetEase(Ease.InQuad));
             }
 
             seq.OnComplete(() =>
@@ -167,8 +171,41 @@ namespace PipeSorting.Core
                 // Rebuild visuals cleanly
                 RefreshVisuals();
 
+                // Juiced Landing Impact (Squish & Stretch when balls settle)
+                PunchImpact(0.08f, 0.25f);
+
+                // Check if this tube just completed sorting!
+                if (IsSorted)
+                {
+                    AnimateSortedBounce();
+                }
+
                 onComplete?.Invoke();
             });
+        }
+
+        // --------------------------------------------------------
+        // Juicy Visual Feedback Effects
+        // --------------------------------------------------------
+
+        /// <summary>
+        /// Physical tube squish & stretch elastic feedback.
+        /// </summary>
+        public void PunchImpact(float intensity = 0.08f, float duration = 0.25f)
+        {
+            transform.DOKill(complete: true);
+            transform.DOPunchScale(new Vector3(intensity, -intensity * 1.2f, intensity), duration, 6, 0.5f);
+        }
+
+        /// <summary>
+        /// Celebratory bounce pulse when tube is fully sorted!
+        /// </summary>
+        public void AnimateSortedBounce()
+        {
+            Sequence sortedSeq = DOTween.Sequence();
+            sortedSeq.Append(transform.DOScale(new Vector3(1.12f, 0.90f, 1.12f), 0.15f).SetEase(Ease.OutQuad));
+            sortedSeq.Append(transform.DOScale(new Vector3(0.95f, 1.08f, 0.95f), 0.15f).SetEase(Ease.InOutQuad));
+            sortedSeq.Append(transform.DOScale(Vector3.one, 0.15f).SetEase(Ease.OutBack));
         }
 
         // --------------------------------------------------------
